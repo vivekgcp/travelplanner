@@ -53,7 +53,7 @@ flowchart TD
 
         subgraph Loop["ItineraryRefinementLoop (LoopAgent, max_iterations=3)"]
             Arch["ItineraryArchitectAgent (Gemini 4 Hydrogen - Pro)\nMulti-constraint spatial-temporal & budget optimizer"]
-            Crit["ItineraryPolicyCriticAgent (Gemini 3.8 Flash)\nSelf-eval rubric -> CritiqueVerdict schema"]
+            Crit["ItineraryPolicyCriticAgent (Gemini 3.8 Flash)\nSelf-eval policy check -> CritiqueVerdict schema"]
             Esc["RefinementEscalationChecker (BaseAgent)\nEscalates out when grade == 'pass'"]
             Arch --> Crit --> Esc
         end
@@ -65,29 +65,37 @@ flowchart TD
 
 ---
 
-## AgentOps Code Review Matrix Mapping (95 / 95)
+## Key Engineering Highlights
 
-| Category | Criterion | Implementation & Code Evidence |
-| :--- | :--- | :--- |
-| **1. Tool & Interface Design** | **Comprehensive Tool Docstrings** | Google-style docstrings with purpose, preconditions, typed parameters, and return schemas across all tools in [`app/tools/`](app/tools/). |
-| | **Descriptive Naming** | Action-specific names: `capture_traveler_trip_profile`, `check_attraction_opening_hours_for_date`, `calculate_day_budget_and_schedule_audit`, `submit_itinerary_blueprint_for_approval`, `export_tabular_itinerary_artifact`. |
-| | **Explicit JSON Schemas** | Strict Pydantic v2 models (`TripProfile`, `GroupComposition`, `DietaryProfile`, `PlaceCandidate`, `ItineraryBlueprint`, `DayScheduleRow`, `CritiqueVerdict`) in [`app/schemas/travel.py`](app/schemas/travel.py). |
-| | **Guided Error Handling** | Standardized `ToolErrorResponse` (`status`, `error_code`, `message`, `recovery_instructions`, `suggested_next_step`) in [`app/tools/errors.py`](app/tools/errors.py), used by every tool and guardrail. |
-| **2. Context & Memory** | **Robust System Instructions** | Global Constitution in [`app/prompts/constitution.py`](app/prompts/constitution.py) (applied via `GlobalInstructionPlugin`) + modular role prompts in [`app/prompts/agents.py`](app/prompts/agents.py). |
-| | **History Compaction** | Token-based `EventsCompactionConfig(token_threshold=24000, event_retention_size=6, summarizer=LlmEventSummarizer(...))` + `ContextCacheConfig` on `App` in [`app/agent.py`](app/agent.py). |
-| | **Persistent Session State** | Dual-mode factory in [`app/memory/services.py`](app/memory/services.py): local-first SQLite `DatabaseSessionService` + PII-scrubbed `LocalPersistentMemoryService` (`PreloadMemoryTool`), and GCP `VertexAiSessionService` + `VertexAiMemoryBankService` ([`app/memory/memory_config.py`](app/memory/memory_config.py)). |
-| | **Async Memory Operations** | Non-blocking background `asyncio.create_task(...)` memory consolidation in [`app/memory/async_consolidation.py`](app/memory/async_consolidation.py) wired as `after_agent_callback`. |
-| **3. Orchestration & Logic** | **Multi-Agent Patterns** | Coordinator + `SequentialAgent` + `ParallelAgent` (Attractions & Dining concurrently) + `LoopAgent` + custom `BaseAgent` (`RefinementEscalationChecker`) in [`app/sub_agents/`](app/sub_agents/). |
-| | **Strategic Model Routing** | Centralized router in [`app/config/models.py`](app/config/models.py) routing **Gemini 4 Hydrogen** (`gemini-4-hydrogen`) to `ItineraryArchitectAgent` and **Gemini 3.8 Flash** (`gemini-3.8-flash`) to fast/interactive/research/critique/formatting roles. |
-| | **Guardrails & Policy Plugins** | `SafetyAndPolicyGuardrailPlugin` (session-poisoning defense, no-booking enforcement, optional Model Armor) in [`app/plugins/safety_guardrail.py`](app/plugins/safety_guardrail.py), `MapsCostGuardrailPlugin` in [`app/plugins/maps_cost_guardrail.py`](app/plugins/maps_cost_guardrail.py), and in-loop `ItineraryPolicyCriticAgent`. |
-| | **Human-in-the-Loop Hooks** | `App(resumability_config=ResumabilityConfig(is_resumable=True))` + `FunctionTool(submit_itinerary_blueprint_for_approval, require_confirmation=True)` in [`app/tools/hitl_approval.py`](app/tools/hitl_approval.py) wired to `/api/planner/confirm` and the Web UI approval card. |
-| **4. Observability & Tracing** | **Structured JSON Logging** | `structlog` JSON logger with Cloud Logging `severity` and OTel `trace_id`/`span_id` correlation in [`app/observability/logging.py`](app/observability/logging.py). |
-| | **Intent vs. Outcome Capture** | `ObservabilityPlugin` in [`app/observability/plugin.py`](app/observability/plugin.py) logging paired `tool_intent` / `tool_outcome` and `agent_intent` / `agent_outcome` events with shared `call_id` and latency. |
-| | **Distributed Tracing** | OpenTelemetry `TracerProvider` with `CloudTraceSpanExporter` (GCP) and local/in-memory testing support in [`app/observability/tracing.py`](app/observability/tracing.py). |
-| | **PII Redaction** | Active `PiiRedactionService` (Google Cloud DLP + always-on regex scrubber) in [`app/observability/pii.py`](app/observability/pii.py), hooked into both `structlog` and [`app/plugins/pii_plugin.py`](app/plugins/pii_plugin.py) / local memory persistence. |
-| **5. Infrastructure & CI/CD** | **Automated Evaluation Suites** | Golden eval dataset ([`tests/eval/datasets/travel-planner-golden.json`](tests/eval/datasets/travel-planner-golden.json)), custom policy + LLM-judge metrics ([`tests/eval/eval_config.yaml`](tests/eval/eval_config.yaml)), unit tests ([`tests/unit/`](tests/unit/)), Cloud Build pipelines ([`.cloudbuild/`](.cloudbuild/)), and zero-secret GitHub Actions CI ([`.github/workflows/ci.yaml`](.github/workflows/ci.yaml)). |
-| | **Infrastructure as Code** | Scaffolded via `agents-cli` with modular Terraform in [`deployment/terraform/single-project/`](deployment/terraform/single-project/) provisioning APIs, Cloud Run, IAM, restricted Maps MCP API key, Secret Manager, Cloud DLP, Model Armor, and a Billing Budget alert. |
-| | **Secure Secret Management** | Zero hardcoded keys; centralized `SecretProvider` in [`app/config/secrets.py`](app/config/secrets.py) backed by GCP Secret Manager with `.env` fallback for local dev. |
+- **Multi-Agent Workflow & Tiered Model Selection**
+  - Coordinates specialized ADK agents across a `SequentialAgent`, a `ParallelAgent` (researching attractions and dietary-friendly dining concurrently via Google Maps Grounding MCP and an isolated `google_search` agent), and a bounded `LoopAgent` with a custom `BaseAgent` exit checker ([`app/sub_agents/`](app/sub_agents/)).
+  - Routes complex spatial-temporal and budget optimization (`ItineraryArchitectAgent`) to **Gemini 4 Hydrogen** (`gemini-4-hydrogen`), while keeping conversational intake, parallel lookups, policy critique, compaction, and formatting fast on **Gemini 3.8 Flash** (`gemini-3.8-flash`) ([`app/config/models.py`](app/config/models.py)).
+
+- **Typed Tool Contracts & Self-Recovering Failures**
+  - Every custom tool uses explicit, action-oriented names (`capture_traveler_trip_profile`, `check_attraction_opening_hours_for_date`, `calculate_day_budget_and_schedule_audit`, `submit_itinerary_blueprint_for_approval`, `export_tabular_itinerary_artifact`) with detailed Google-style docstrings ([`app/tools/`](app/tools/)).
+  - Strict Pydantic v2 models validate inputs and constrain structured agent outputs ([`app/schemas/travel.py`](app/schemas/travel.py)).
+  - Recoverable failures (invalid date ranges, weekday closures, quota limits, malformed JSON) return structured `ToolErrorResponse` payloads with concrete next-step instructions instead of raising unhandled exceptions ([`app/tools/errors.py`](app/tools/errors.py)).
+
+- **Session Persistence, Cross-Session Recall & Context Hygiene**
+  - Modular behavioral guidelines live in [`app/prompts/constitution.py`](app/prompts/constitution.py) (enforced globally via `GlobalInstructionPlugin`) and role-specific prompts in [`app/prompts/agents.py`](app/prompts/agents.py).
+  - Long conversations stay lean via token-triggered history summarization (`EventsCompactionConfig`) and prompt caching (`ContextCacheConfig`) configured on the ADK `App` ([`app/agent.py`](app/agent.py)).
+  - Persists multi-turn state locally in SQLite (`DatabaseSessionService`) and traveler preferences in a local JSON store (`PreloadMemoryTool`), with cloud adapters for `VertexAiSessionService` and `VertexAiMemoryBankService` ([`app/memory/services.py`](app/memory/services.py), [`app/memory/memory_config.py`](app/memory/memory_config.py)).
+  - Memory extraction runs in background `asyncio` tasks via `after_agent_callback` so turns never stall on persistence I/O ([`app/memory/async_consolidation.py`](app/memory/async_consolidation.py)).
+
+- **Runtime Guardrails, Cost Caps & Interactive Sign-Off**
+  - Runner-wide ADK plugins defend against prompt injection and session poisoning, enforce the no-booking boundary (with optional GCP Model Armor support), and cap + cache Google Maps MCP calls per session and per turn ([`app/plugins/safety_guardrail.py`](app/plugins/safety_guardrail.py), [`app/plugins/maps_cost_guardrail.py`](app/plugins/maps_cost_guardrail.py)).
+  - An in-loop `ItineraryPolicyCriticAgent` audits opening hours, dietary safety, group pacing, and budget before anything reaches the user.
+  - ADK resumability (`ResumabilityConfig`) plus `require_confirmation=True` pauses execution at the trip outline stage so the traveler can approve or request edits in the Web UI before the final schedule and PDF are generated ([`app/tools/hitl_approval.py`](app/tools/hitl_approval.py)).
+
+- **Telemetry, Privacy & Secret Management**
+  - Emits Cloud Logging–ready JSON logs via `structlog` correlated with OpenTelemetry `trace_id`/`span_id` ([`app/observability/logging.py`](app/observability/logging.py), [`app/observability/tracing.py`](app/observability/tracing.py)).
+  - `ObservabilityPlugin` records paired pre-execution intent and post-execution outcome events (latency, cache hits, error codes) with parent-child OTel spans across every agent and tool call ([`app/observability/plugin.py`](app/observability/plugin.py)).
+  - Active PII scrubbing (`PiiRedactionService` + `PiiRedactionPlugin`) strips emails, phone numbers, card numbers, SSNs, passports, and API keys from logs and persisted memory using Google Cloud DLP in GCP and a local regex fallback ([`app/observability/pii.py`](app/observability/pii.py), [`app/plugins/pii_plugin.py`](app/plugins/pii_plugin.py)).
+  - Zero hardcoded credentials: `SecretProvider` resolves the restricted Maps MCP key from GCP Secret Manager in cloud environments with `.env` fallback for local dev ([`app/config/secrets.py`](app/config/secrets.py)).
+
+- **Automated Verification & Cloud Infrastructure**
+  - Ships a golden behavioral eval suite (`agents-cli eval run` with deterministic policy checks + HITL-aware LLM judge in [`tests/eval/`](tests/eval/)), fast offline unit tests ([`tests/unit/`](tests/unit/)), Google Cloud Build deployment pipelines ([`.cloudbuild/`](.cloudbuild/)), and a zero-secret GitHub Actions lint/test workflow ([`.github/workflows/ci.yaml`](.github/workflows/ci.yaml)).
+  - Modular Terraform in [`deployment/terraform/single-project/`](deployment/terraform/single-project/) provisions Cloud Run, IAM, restricted Maps API keys, Secret Manager, Cloud DLP, Model Armor, and an optional monthly billing budget alert.
 
 ---
 
