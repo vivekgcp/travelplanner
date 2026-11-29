@@ -1,0 +1,46 @@
+name: Zero-Secret Lint & Unit Test CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Zero secrets or GCP credentials are used in this workflow.
+# All GCP builds and Secret Manager deployments run inside Google Cloud Build (.cloudbuild/).
+permissions:
+  contents: read
+
+jobs:
+  lint-and-unit-tests:
+    runs-on: ubuntu-latest
+    env:
+      MAPS_MCP_MODE: mock
+      SESSION_BACKEND: sqlite
+      ENABLE_CLOUD_TRACE: "false"
+      ENABLE_CLOUD_DLP: "false"
+      ENABLE_MODEL_ARMOR: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync --extra lint
+
+      - name: Run Ruff linter
+        run: uv run ruff check app tests/unit tests/eval
+
+      - name: Verify no hardcoded API keys
+        run: |
+          if grep -rnE "AIza[0-9A-Za-z_-]{35}" app/ ui/ deployment/ tests/eval/datasets/; then
+            echo "ERROR: Potential hardcoded Google API key detected!"
+            exit 1
+          fi
+
+      - name: Run unit test suite (zero-secret mock mode)
+        run: uv run pytest tests/unit -v

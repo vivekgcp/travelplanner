@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WanderPlan — Your Friendly Travel Concierge</title>
+  <link rel="stylesheet" href="/ui-assets/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-badge">✈️</div>
+      <div>
+        <h1>WanderPlan Concierge</h1>
+        <p class="subtitle">Your personal travel planner — opening hours, distances, budget &amp; dining fit</p>
+      </div>
+    </div>
+    <div class="status-pills">
+      <span class="pill pill-sand">Itinerary Planner · Informational Only</span>
+      <button type="button" class="btn-ghost btn-sm" id="newTripBtn">+ New Trip</button>
+    </div>
+  </header>
+
+  <main class="layout layout-centered" id="mainLayout">
+    <!-- Main Chat Pane (centered full screen until the trip outline is ready) -->
+    <section class="panel chat-panel">
+      <div class="card chat-shell">
+        <div class="chat-header">
+          <div class="concierge-id">
+            <span class="avatar avatar-agent">🧭</span>
+            <div>
+              <h2>Travel Concierge</h2>
+              <p class="muted" id="sessionLabel">Ready to plan your next getaway</p>
+            </div>
+          </div>
+          <span class="live-dot" title="Online"></span>
+        </div>
+
+        <div id="chatLog" class="chat-log">
+          <div class="msg-row agent">
+            <span class="avatar avatar-agent">🧭</span>
+            <div class="msg msg-agent msg-welcome">
+              <p><strong>Hey there, traveler! Where are we dreaming of going?</strong> ☀️</p>
+              <p>Fill in your quick trip basics below, then tell me the rest in chat (or click an example to edit before sending):</p>
+              <ul>
+                <li><strong>Where you're staying</strong> (hotel or neighborhood, to keep daily distances short)</li>
+                <li><strong>Total budget</strong> &amp; currency</li>
+                <li><strong>Who's coming</strong> (kids' ages, seniors, stroller or mobility needs)</li>
+                <li><strong>Favorite kinds of places</strong> &amp; any specific food allergies</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact Quick Trip Basics Bar -->
+        <div class="quick-basics" id="quickBasics">
+          <div class="basics-grid">
+            <label>
+              City
+              <input type="text" id="basicCity" placeholder="e.g. San Diego, CA" />
+            </label>
+            <label>
+              From Date
+              <input type="date" id="basicFromDate" />
+            </label>
+            <label>
+              To Date
+              <input type="date" id="basicToDate" />
+            </label>
+            <label>
+              Group Size
+              <input type="number" id="basicGroupSize" min="1" max="20" value="2" />
+            </label>
+            <label>
+              Dietary Preference
+              <select id="basicDietary">
+                <option value="No restrictions">No restrictions</option>
+                <option value="Vegetarian">Vegetarian</option>
+                <option value="Vegan">Vegan</option>
+                <option value="Halal">Halal</option>
+                <option value="Kosher">Kosher</option>
+                <option value="Gluten-Free">Gluten-Free</option>
+                <option value="Custom (described in chat)">Other (describe in chat)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="starter-chips" id="starterChips">
+          <span class="chips-label">Try an example (click to prefill &amp; edit before sending):</span>
+          <div class="chips-row">
+            <button
+              type="button"
+              class="chip"
+              data-city="San Diego, CA"
+              data-from="2026-06-12"
+              data-to="2026-06-14"
+              data-group="5"
+              data-dietary="Vegetarian"
+              data-prompt="We're staying in the Gaslamp Quarter with 2 adults, 2 kids (ages 6 and 9), and 1 senior who prefers minimal stairs. Our budget is $900 USD, we love zoos, interactive museums, and parks, and we have a strict peanut allergy."
+            >
+              🌴 San Diego family trip (kids &amp; senior)
+            </button>
+            <button
+              type="button"
+              class="chip"
+              data-city="Kyoto, Japan"
+              data-from="2026-10-10"
+              data-to="2026-10-11"
+              data-group="2"
+              data-dietary="Vegan"
+              data-prompt="We're a couple staying near Kyoto Station with a $400 USD budget. We'd love temples, scenic gardens, and relaxed local food spots."
+            >
+              ⛩️ Kyoto relaxed vegan getaway
+            </button>
+            <button
+              type="button"
+              class="chip"
+              data-city=""
+              data-from=""
+              data-to=""
+              data-group="2"
+              data-dietary="No restrictions"
+              data-prompt="Hi! I want to plan a trip, can you ask me a few questions to get started?"
+            >
+              ✨ Help me decide from scratch
+            </button>
+          </div>
+        </div>
+
+        <form id="chatForm" class="chat-input-bar">
+          <textarea
+            id="chatInput"
+            rows="2"
+            placeholder="Describe the rest: where you're staying, budget, kids/seniors or mobility needs, interests & allergies..."
+            autocomplete="off"
+          ></textarea>
+          <button type="submit" class="btn-primary" id="sendChatBtn">Send ➔</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Right Column (revealed smoothly once the trip outline or final itinerary is ready) -->
+    <section class="panel itinerary-panel hidden" id="rightPanel">
+      <!-- Auto-populated Trip Snapshot Strip -->
+      <div class="card snapshot-card hidden" id="tripSnapshotCard">
+        <div class="snapshot-header">
+          <h3>🧳 Your Trip Details</h3>
+          <span class="muted">Remembered from our conversation</span>
+        </div>
+        <div class="snapshot-grid" id="tripSnapshotGrid"></div>
+      </div>
+
+      <!-- Trip Outline Review Card -->
+      <div class="card hitl-card hidden" id="hitlCard">
+        <div class="card-header">
+          <div>
+            <h2>✨ Review Your Trip Outline</h2>
+            <p class="muted" id="hitlHint">Take a quick look at this day-by-day outline. Approve it to see your full schedule table, or let me know what you'd like to change.</p>
+          </div>
+          <span class="pill pill-warn">Waiting for Your OK</span>
+        </div>
+        <div id="blueprintSummary" class="blueprint-summary"></div>
+        <div class="hitl-actions">
+          <input type="text" id="hitlFeedback" placeholder="Want to swap a stop or adjust the pace? Add your notes here..." />
+          <div class="btn-row">
+            <button type="button" class="btn-approve" id="approveBtn">✓ Looks Great — Build Full Schedule</button>
+            <button type="button" class="btn-reject" id="rejectBtn">↺ Request Changes</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Final Tabular Itinerary Display -->
+      <div class="card itinerary-card hidden" id="itineraryCard">
+        <div class="card-header">
+          <div>
+            <h2 id="itineraryTitle">🗺️ Your Day-by-Day Itinerary</h2>
+            <p class="muted" id="itineraryMeta"></p>
+          </div>
+          <button type="button" class="btn-ghost hidden" id="downloadPdfBtn">⬇ Download PDF</button>
+        </div>
+
+        <div id="budgetBarWrap" class="budget-bar-wrap hidden">
+          <div class="budget-labels">
+            <span id="budgetSpentLabel">Estimated Spend: $0</span>
+            <span id="budgetTotalLabel">Total Budget: $0</span>
+          </div>
+          <div class="budget-track">
+            <div class="budget-fill" id="budgetFill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div id="itineraryContainer" class="itinerary-container"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/ui-assets/app.js"></script>
+</body>
+</html>
