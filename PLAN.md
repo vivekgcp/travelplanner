@@ -135,14 +135,17 @@ The planner connects to Google's managed **Maps Grounding MCP Server** (`https:/
 
 ---
 
-## 5. Proposed Repository Layout
+## 5. Repository Layout
 
 ```text
 travel-planner/
 ├── app/                                  # ADK Agent package (matches App(name="app"))
 │   ├── __init__.py
 │   ├── agent.py                          # root_agent + App (compaction, caching, plugins, resumability)
-│   ├── server.py                         # FastAPI server combining ADK Runner API + Web UI routes
+│   ├── fast_api_app.py                   # FastAPI server combining ADK Runner API, A2A, SSE & Web UI
+│   ├── app_utils/
+│   │   ├── a2a.py                        # A2A protocol route wiring
+│   │   └── services.py                   # Shared session, memory & artifact registry
 │   ├── config/
 │   │   ├── models.py                     # Strategic routing: Gemini 3.8 Flash vs. Gemini 4 Hydrogen (Pro)
 │   │   ├── secrets.py                    # Secret Manager + local .env SecretProvider
@@ -151,54 +154,53 @@ travel-planner/
 │   │   └── travel.py                     # Strict Pydantic v2 I/O & domain schemas
 │   ├── prompts/
 │   │   ├── constitution.py               # Global constitution & safety rules
-│   │   ├── coordinator.py                # Intake & dialogue instructions
-│   │   ├── researchers.py                # Attractions & Dining specialist instructions
-│   │   ├── architect.py                  # Pro-model scheduling & budget instructions
 │   │   └── agents.py                     # Role prompts & self-eval policy instructions
 │   ├── sub_agents/
-│   │   ├── web_search.py                 # Dedicated google_search grounding AgentTool
-│   │   ├── attractions_researcher.py     # Maps MCP + Web Search (attractions, hours, routes)
-│   │   ├── dining_researcher.py          # Maps MCP + Web Search (dietary-matched restaurants)
-│   │   ├── itinerary_architect.py        # Pro-model day-by-day optimizer
-│   │   ├── policy_critic.py              # Self-eval critic (structured CritiqueVerdict)
-│   │   ├── escalation_checker.py         # Custom BaseAgent to exit LoopAgent
-│   │   ├── blueprint_approver.py         # HITL blueprint approval gate agent
-│   │   └── tabular_formatter.py          # Final Markdown table + ADK Artifact writer
+│   │   ├── research.py                   # Web Search + parallel Attractions & Dining specialists
+│   │   └── planning.py                   # Pro Architect, Policy Critic, LoopAgent, HITL & Formatter
 │   ├── tools/
-│   │   ├── maps_mcp.py                   # Google Maps Grounding MCPToolset + mock fallback
+│   │   ├── maps_mcp.py                   # Google Maps Grounding MCPToolset + PlaceCandidate mock fallback
 │   │   ├── trip_profile.py               # capture_traveler_trip_profile
 │   │   ├── schedule_audit.py             # calculate_day_budget_and_schedule_audit, check_opening_hours
 │   │   ├── hitl_approval.py              # submit_itinerary_blueprint_for_approval (require_confirmation)
 │   │   ├── itinerary_export.py           # export_tabular_itinerary_artifact
+│   │   ├── pdf_export.py                 # Landscape A4 PDF generator (cityname-fromdate-todate.pdf)
 │   │   └── errors.py                     # Guided Error Handling helpers (ToolErrorResponse)
 │   ├── plugins/
 │   │   ├── safety_guardrail.py           # SafetyAndPolicyGuardrailPlugin (+ optional Model Armor)
 │   │   ├── maps_cost_guardrail.py        # MapsCostGuardrailPlugin (rate cap + session cache)
 │   │   └── pii_plugin.py                 # PiiRedactionPlugin for events/memory
 │   ├── memory/
+│   │   ├── memory_config.py              # Vertex AI Memory Bank managed topic configuration
 │   │   ├── services.py                   # Dual-mode Session & Memory service factory (SQLite / Vertex AI)
 │   │   └── async_consolidation.py        # Non-blocking background memory extraction callback
 │   └── observability/
 │       ├── logging.py                    # Structured JSON logging (structlog)
 │       ├── pii.py                        # Cloud DLP + regex PII scrubber
 │       ├── tracing.py                    # OpenTelemetry setup (Cloud Trace / OTLP / Console)
-│       └── plugin.py                     # ObservabilityPlugin (Intent vs. Outcome capture)
-├── ui/                                   # Lightweight Web UI served by app/server.py
-│   ├── index.html                        # Trip intake form, chat panel, HITL approval card & tabular itinerary
-│   ├── styles.css                        # Clean, responsive styling (cards, badges, budget bar, tables)
-│   └── app.js                            # Session management, streaming/polling API calls, HITL actions & export
-├── infra/
-│   └── terraform/                        # GCP IaC (APIs, Maps key, Secret Manager, IAM, Cloud Run, Budget)
+│       └── plugin.py                     # ObservabilityPlugin (Intent vs. Outcome + OTel spans)
+├── ui/                                   # Lightweight Web UI served by app/fast_api_app.py
+│   ├── index.html                        # Chat-first concierge, Quick Trip Basics, outline review & table
+│   ├── styles.css                        # Responsive travel-concierge styling (budget bar, tables, progress)
+│   └── app.js                            # SSE progress streaming, outline approval/revision & PDF export
+├── deployment/
+│   └── terraform/
+│       ├── single-project/               # Single-project GCP IaC (APIs, Maps key, Secret Manager, Cloud Run, Budget)
+│       └── cicd/                         # Multi-env staging/prod Cloud Run + Cloud Build IaC
+├── .cloudbuild/                          # Google Cloud Build CI/CD pipelines
 ├── tests/
-│   ├── unit/                             # Schema, PII, cost guardrail, error handling, budget tests
+│   ├── unit/                             # Offline pytest suite (conftest.py forces mock mode)
 │   └── eval/
 │       ├── eval_config.yaml              # agents-cli eval metrics & pass thresholds
-│       └── datasets/                     # Golden eval cases (family w/ kids, seniors, vegan/halal, tight budget)
+│       ├── response_quality.py           # HITL-aware LLM-as-judge metric
+│       ├── travel_policy_metric.py       # Deterministic no-booking & secret-hygiene metric
+│       └── datasets/
+│           └── travel-planner-golden.json
 ├── .github/
 │   └── workflows/
-│       └── ci.yaml                       # Lint (ruff), unit tests, secret check, mock evals
+│       └── ci.yaml                       # Zero-secret lint (ruff), secret check & unit tests
 ├── .env.example                          # Template for local dev env vars (no real keys)
-├── pyproject.toml                        # Managed with uv (google-adk[gcp,otel-gcp,mcp], structlog, etc.)
+├── pyproject.toml                        # Managed with uv (google-adk[gcp,otel-gcp], mcp, fpdf2, structlog)
 ├── PLAN.md                               # This plan
 └── README.md                             # Problem, architecture diagram, setup & documentation
 ```
@@ -209,31 +211,30 @@ travel-planner/
 
 1. **Phase 1 — Study ADK Reference Recipes & Scaffold**
    - Review `adk-recipes` (`safety-plugins`, `cross-session-memory`, `deep-search`) for canonical patterns.
-   - Scaffold the root repository with `agents-cli scaffold create` (or `enhance`) and configure `uv` dependencies (`google-adk`, `mcp`, `structlog`, `pydantic`, `opentelemetry-sdk`, `google-cloud-secret-manager`, `google-cloud-dlp`, `aiosqlite`).
+   - Scaffold the root repository with `agents-cli` and configure `uv` dependencies (`google-adk`, `mcp`, `structlog`, `pydantic`, `opentelemetry-sdk`, `google-cloud-secret-manager`, `google-cloud-dlp`, `aiosqlite`, `fpdf2`).
 2. **Phase 2 — Core Schemas, Secrets, Observability & Guardrail Plugins**
    - Implement Pydantic v2 schemas (`app/schemas/travel.py`), `SecretProvider`, `PiiRedactionService`, structured JSON logging, OpenTelemetry tracing, `ObservabilityPlugin` (Intent vs. Outcome), `SafetyAndPolicyGuardrailPlugin`, and `MapsCostGuardrailPlugin`.
 3. **Phase 3 — Tools, Maps MCP Integration & Persistent/Async Memory**
-   - Wire Google Maps Grounding MCP (`McpToolset` + `StreamableHTTPConnectionParams`) with mock fallback for CI.
+   - Wire Google Maps Grounding MCP (`McpToolset` + `StreamableHTTPConnectionParams`) with `PlaceCandidate`-validated mock fallback for CI.
    - Implement custom tools with comprehensive docstrings, explicit schemas, and guided error handling, including the HITL `submit_itinerary_blueprint_for_approval` tool.
    - Implement dual-mode persistent session/memory services + async background memory consolidation + `EventsCompactionConfig` & `ContextCacheConfig`.
 4. **Phase 4 — Multi-Agent Orchestration, Strategic Model Routing & Web UI**
    - Verify exact API model IDs for **Gemini 4 Hydrogen** (Pro) and **Gemini 3.8 Flash** in the configured `GOOGLE_CLOUD_LOCATION`.
-   - Build Coordinator, Parallel Research (`AttractionsAndRoutesAgent` + `DiningAndDietaryAgent` + `WebGroundingSearchAgent`), Iterative Refinement `LoopAgent` (Pro Architect + Flash Critic + EscalationChecker), HITL Blueprint Approval, and Tabular Markdown Formatter.
-   - Build the lightweight Web UI (`ui/` + `app/server.py`) with the trip intake form, conversational chat, HITL Blueprint Approve/Revise card, and responsive day-by-day tabular itinerary display with Markdown export.
-   - Smoke-test locally with `agents-cli run`, `agents-cli playground`, and the Web UI.
+   - Build Coordinator, Parallel Research (`AttractionsAndRoutesAgent` + `DiningAndDietaryAgent` + `WebGroundingSearchAgent`), Iterative Refinement `LoopAgent` (Pro Architect + Flash Critic + EscalationChecker), HITL Blueprint Approval, and Tabular Formatter + PDF Export.
+   - Build the lightweight chat-first Web UI (`ui/` + `app/fast_api_app.py`) with Quick Trip Basics, SSE plain-English progress streaming, Trip Outline approval/revision, and responsive day-by-day tables with PDF download (`cityname-fromdate-todate.pdf`).
 5. **Phase 5 — Automated Evaluation Suite, Unit Tests & CI/CD**
    - Write `pytest` unit tests for all deterministic components.
-   - Author golden evaluation datasets (`tests/eval/datasets/`) covering diverse traveler personas (kids, seniors, strict dietary needs, closed-day edge cases, budget limits) and run `agents-cli eval run` until all thresholds pass.
-   - Add GitHub Actions CI workflow (`.github/workflows/ci.yaml`).
+   - Author golden evaluation datasets (`tests/eval/datasets/travel-planner-golden.json`) and verify `agents-cli eval` achieves 100% pass rate.
+   - Configure Google Cloud Build (`.cloudbuild/`) and zero-secret GitHub Actions CI (`.github/workflows/ci.yaml`).
 6. **Phase 6 — Terraform IaC, Documentation & Public Repository Polish**
-   - Finalize `deployment/terraform/single-project/` and comprehensive `README.md` documenting architecture, setup, and engineering capabilities.
+   - Finalize `deployment/terraform/` (`single-project/` and `cicd/` parity) and comprehensive `README.md`.
 
 ---
 
 ## 7. Security & Public Repository Checklist
 
 Before pushing to a **public** GitHub repository:
-- [ ] **No internal URLs or references**: Ensure zero internal URLs, corporate references, or private working notes are included in the public repository.
-- [ ] **No hardcoded secrets**: Verify `.env` is gitignored, only `.env.example` with placeholder values is committed, and all runtime keys flow through `SecretProvider` / Secret Manager.
-- [ ] **Root-level Git repo**: Ensure `pyproject.toml`, `app/`, `infra/`, `tests/`, and `README.md` live at the repository root (not nested in a subfolder).
-- [ ] **Strictly synthetic demo data**: Ensure all eval datasets, fixtures, and README examples use synthetic traveler personas and public/mock data only.
+- [x] **No internal URLs or references**: Ensure zero internal URLs, corporate references, or private working notes are included in the public repository.
+- [x] **No hardcoded secrets**: Verify `.env` is gitignored, only `.env.example` with placeholder values is committed, and all runtime keys flow through `SecretProvider` / Secret Manager.
+- [x] **Root-level Git repo**: Ensure `pyproject.toml`, `app/`, `deployment/`, `tests/`, `ui/`, and `README.md` live at the repository root (not nested in a subfolder).
+- [x] **Strictly synthetic demo data**: Ensure all eval datasets, fixtures, and README examples use synthetic traveler personas and public/mock data only.

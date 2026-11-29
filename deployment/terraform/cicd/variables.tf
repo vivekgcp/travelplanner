@@ -134,3 +134,9 @@ variable "agent_identity_roles" {
     "roles/cloudtrace.agent",
   ]
 }
+
+variable "maps_api_key_secret_name" {
+  type        = string
+  description = "Secret Manager secret ID storing the restricted Google Maps Grounding MCP API key."
+  default     = "maps-mcp-api-key"
+}

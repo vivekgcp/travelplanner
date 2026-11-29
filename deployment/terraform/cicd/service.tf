@@ -62,6 +62,41 @@ resource "google_cloud_run_v2_service" "app" {
         value = "True"
       }
 
+      env {
+        name  = "FLASH_MODEL_ID"
+        value = "gemini-3.8-flash"
+      }
+
+      env {
+        name  = "PRO_MODEL_ID"
+        value = "gemini-4-hydrogen"
+      }
+
+      env {
+        name  = "MAPS_MCP_MODE"
+        value = "live"
+      }
+
+      env {
+        name  = "MAPS_API_KEY_SECRET_NAME"
+        value = var.maps_api_key_secret_name
+      }
+
+      env {
+        name  = "SESSION_BACKEND"
+        value = "agent_engine"
+      }
+
+      env {
+        name  = "ENABLE_CLOUD_TRACE"
+        value = "true"
+      }
+
+      env {
+        name  = "ENABLE_CLOUD_DLP"
+        value = "true"
+      }
+
       resources {
         limits = {
           cpu    = "1"

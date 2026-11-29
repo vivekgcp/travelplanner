@@ -22,6 +22,7 @@ from google.adk.tools.mcp_tool.mcp_session_manager import (
 from app.config.secrets import SecretProvider, get_secret_provider
 from app.config.settings import AppSettings, get_settings
 from app.observability.logging import get_logger
+from app.schemas.travel import PlaceCandidate
 from app.tools.errors import make_tool_error
 
 # Deterministic synthetic fixture catalog for zero-cost offline dev, CI, and evals.
@@ -302,12 +303,19 @@ def search_places_via_maps_mock(
         if diet_matches:
             filtered = diet_matches
 
+    selected = filtered or matched_city_places
+    validated_places = [
+        PlaceCandidate.model_validate({**p, "source": "mock_maps_fixture"}).model_dump(
+            mode="json"
+        )
+        for p in selected
+    ]
     return {
         "status": "success",
         "source": "mock_maps_fixture",
         "destination": destination,
         "query": category_query,
-        "places": filtered or matched_city_places,
+        "places": validated_places,
     }
 
 

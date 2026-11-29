@@ -34,6 +34,7 @@ from google.genai import types
 from typing_extensions import override
 
 from app.config.settings import AppSettings, get_settings
+from app.memory.memory_config import get_memory_bank_config
 from app.observability.logging import get_logger
 from app.observability.pii import PiiRedactionService, get_pii_redactor
 
@@ -204,10 +205,12 @@ def build_memory_service(settings: AppSettings | None = None) -> BaseMemoryServi
         if agent_engine_id:
             from google.adk.memory import VertexAiMemoryBankService
 
+            mb_config = get_memory_bank_config()
             logger.info(
                 "memory_service_initialized",
                 backend="vertex_ai_memory_bank",
                 location=cfg.agent_engine_location,
+                has_memory_bank_config=mb_config is not None,
             )
             return VertexAiMemoryBankService(
                 project=cfg.google_cloud_project,
